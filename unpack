@@ -1,0 +1,113 @@
+#!/usr/bin/env zsh
+# To use as a zsh autoload function, comment out or remove the shebang above
+# and place this file in ~/.zfunc/ — no other changes needed.
+
+# unpack — macOS & Linux lossless archive extractor (tar + xz)
+# Version 0.1.0
+# Copyright (c) 2026 Netverse Social, Inc.
+# MIT License — see README.md for full license text
+
+local version="0.1.0"
+local src="" dest="" t=0 p=0 dry=0 force=0 where=0 voice=0
+
+function _pu_speak() {
+    if [[ "$(uname)" == "Darwin" ]]; then
+        command -v say     >/dev/null && say     "$1"
+    else
+        command -v spd-say >/dev/null && spd-say "$1"
+    fi
+}
+function _pu_notify() { [[ -n "$PACK_NOTIFY" ]] && ${=PACK_NOTIFY} "$1"; }
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        -p|--progress) p=1;     shift ;;
+        -f|--force)    force=1; shift ;;
+        -w|--where)    where=1; shift ;;
+        -n|--dry-run)  dry=1;   shift ;;
+        -t|--test)     t=1;     shift ;;
+        -v|--voice)    voice=1; shift ;;
+        -V|--version)  echo "unpack $version — Netverse Social, Inc. © 2026 — MIT License"; return 0 ;;
+        -h|--help)
+            echo "Usage: unpack [options] <src> [dest]"
+            echo ""
+            echo "  -p, --progress  Progress bar               (requires pv)"
+            echo "  -f, --force     Skip integrity verification"
+            echo "  -w, --where     Preview destination paths  (first 10 files)"
+            echo "  -n, --dry-run   List contents, no extraction"
+            echo "  -t, --test      Verify archive integrity only"
+            echo "  -v, --voice     Announce result via say / spd-say"
+            echo "  -V, --version   Print version ($version)"
+            echo "  -h, --help      Show this help"
+            echo ""
+            echo "  PACK_NOTIFY: env var, command called with result message"
+            echo "  Example: export PACK_NOTIFY=\"msg 5551234\""
+            return 0 ;;
+        -*) echo "Error: Unknown option '$1'. Use -h for help."; return 1 ;;
+        *)
+            local arg=$(echo "$1" | xargs)
+            [[ -z "$src" ]] && src="$arg" || dest="$arg"
+            shift ;;
+    esac
+done
+
+command -v xz >/dev/null || { echo "Error: xz is not installed."; return 1; }
+[[ -z "$src" ]]   && { echo "Error: No archive specified. Use -h for help."; return 1; }
+[[ ! -f "$src" ]] && { echo "Error: Archive not found: $src"; return 1; }
+
+local xf=(); [[ "$(uname)" == "Linux" ]] && xf=(--xattrs --xattrs-include='*.*' --acls)
+local resolved="${dest:-$(pwd)}"
+local dest_flag=(); [[ -n "$dest" ]] && dest_flag=(-C "$dest")
+
+# --where: preview where files will land
+if [[ $where -eq 1 ]]; then
+    echo "--- WHERE (Destination Preview) ---"
+    echo "Archive : $src"
+    echo "Dest    : $resolved"
+    echo ""
+    echo "First 10 files:"
+    xz -dc "$src" | tar -tf - | head -10 | while IFS= read -r f; do
+        echo "  ${resolved%/}/${f#./}"
+    done
+    return 0
+fi
+
+# --dry-run: list archive contents
+if [[ $dry -eq 1 ]]; then
+    echo "--- DRY RUN (Contents of $src) ---"
+    xz -dc "$src" | tar -tvf -
+    return 0
+fi
+
+# Integrity check (skipped with --force)
+if [[ $force -eq 0 ]]; then
+    echo "Verifying $src ..."
+    if ! xz -t "$src" -T0; then
+        _pu_notify "Unpack FAILED - integrity check failed"
+        return 1
+    fi
+fi
+
+[[ $t -eq 1 ]] && { echo "Verified: OK"; return 0; }
+
+[[ -n "$dest" ]] && [[ "$dest" != "/" ]] && mkdir -p "$dest"
+
+if [[ $p -eq 1 ]] && command -v pv >/dev/null; then
+    local size=$(stat -f%z "$src" 2>/dev/null || stat -c%s "$src")
+    pv -p -s "$size" "$src" | xz -dc -T0 | tar "${xf[@]}" -xpf - "${dest_flag[@]}"
+else
+    xz -dc -T0 < "$src" | tar "${xf[@]}" -xpf - "${dest_flag[@]}"
+fi
+
+if [[ $? -eq 0 ]]; then
+    local final=$(du -sh "${dest:-.}" | awk '{print $1}')
+    echo "-------------------------------------------"
+    echo "Success: Unpacked to $resolved"
+    echo "Final size: $final"
+    [[ $voice -eq 1 ]] && _pu_speak "Unpack complete"
+    _pu_notify "Unpack Finished - $final"
+else
+    echo "Error: Extraction failed."
+    _pu_notify "Unpack FAILED - extraction error"
+    return 1
+fi
