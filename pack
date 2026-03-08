@@ -17,7 +17,7 @@ function _pu_speak() {
         command -v spd-say >/dev/null && spd-say "$1"
     fi
 }
-function _pu_notify() { [[ -n "$PACK_NOTIFY" ]] && ${=PACK_NOTIFY} "$1"; }
+function _pu_notify() { [[ -n "$PACK_NOTIFY" ]] && ${=PACK_NOTIFY} "$1"; true; }
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -56,12 +56,17 @@ command -v xz >/dev/null || { echo "Error: xz is not installed."; return 1; }
 # Default dest to basename of src in current dir
 [[ -z "$dest" ]] && dest="$(basename "${src%/}").tar.xz"
 
-# Normalize extension
-case "$dest" in
+# Normalize extension — operate on filename only to avoid false matches on
+# path separators like './' (e.g. './my-dest' would wrongly match '*.*')
+local _dest_dir="${dest%/*}"
+local _dest_base="${dest##*/}"
+[[ "$_dest_dir" == "$dest" ]] && _dest_dir=""   # no slash in dest → no dir prefix
+case "$_dest_base" in
     *.tar.xz) ;;
-    *.*) dest="${dest%.*}.tar.xz" ;;
-    *)   dest="${dest}.tar.xz" ;;
+    *.*) _dest_base="${_dest_base%.*}.tar.xz" ;;
+    *)   _dest_base="${_dest_base}.tar.xz" ;;
 esac
+dest="${_dest_dir:+${_dest_dir}/}${_dest_base}"
 
 local x=( --exclude='.DS_Store' --exclude='.Spotlight-V100' --exclude='.Trashes' --exclude='__MACOSX' )
 local p_flag=(); [[ $full -eq 1 ]] && p_flag=(-P)

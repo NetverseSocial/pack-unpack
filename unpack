@@ -17,7 +17,7 @@ function _pu_speak() {
         command -v spd-say >/dev/null && spd-say "$1"
     fi
 }
-function _pu_notify() { [[ -n "$PACK_NOTIFY" ]] && ${=PACK_NOTIFY} "$1"; }
+function _pu_notify() { [[ -n "$PACK_NOTIFY" ]] && ${=PACK_NOTIFY} "$1"; true; }
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -98,8 +98,12 @@ if [[ $p -eq 1 ]] && command -v pv >/dev/null; then
 else
     xz -dc -T0 < "$src" | tar "${xf[@]}" -xpf - "${dest_flag[@]}"
 fi
+local _tar_status=$?
 
-if [[ $? -eq 0 ]]; then
+# tar exit 0 = success; exit 1 = completed with warnings (e.g. ACLs not
+# supported on this filesystem — overlayfs, some network mounts, etc.)
+# exit 2 = fatal error. Treat ≤ 1 as success.
+if [[ $_tar_status -le 1 ]]; then
     local final=$(du -sh "${dest:-.}" | awk '{print $1}')
     echo "-------------------------------------------"
     echo "Success: Unpacked to $resolved"
